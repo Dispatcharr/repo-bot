@@ -243,7 +243,7 @@ The action only reads PR metadata and writes comments, closure, or locking throu
 
 ### pr-intake
 
-Manages external pull requests through scheduled intake, review, and closure scans. Member-authored pull requests are skipped by default in every phase, so the action does not comment on, label, assign, or clean up maintainers' pull requests.
+Manages external pull requests and proposal discussions through scheduled intake, review, and closure scans. Member-authored pull requests are skipped by default in every phase, so the action does not comment on, label, assign, or clean up maintainers' pull requests.
 
 ```
 uses: Dispatcharr/repo-bot/actions/pr-intake@v1
@@ -255,7 +255,7 @@ On `schedule` and `workflow_dispatch`, the action adds the intake label and post
 
 | Input | Required | Default | Description |
 |-------|----------|---------|-------------|
-| `github-token` | yes | | Bot installation token with Pull requests and Issues read/write permission |
+| `github-token` | yes | | Bot installation token with Pull requests, Issues, and Discussions read/write permission |
 | `intake-label` | no | `Triage` | Label applied to eligible pull requests |
 | `intake-comment` | no | built-in message | Comment posted on eligible pull requests |
 
@@ -270,6 +270,10 @@ On a lifecycle scan, the action checks triaged PRs for effective `CHANGES_REQUES
 #### CLOSED
 
 Each lifecycle scan checks recently updated closed PRs. When an eligible PR closes, merged or not, the action unassigns everyone and removes every current label. This includes labels added by maintainers or other automations.
+
+#### PROPOSALS
+
+Each scheduled or manually dispatched scan also checks discussions in the `proposals` category. An open proposal receives the review label when a collaborator, organization member, or owner other than the proposal author comments or replies. Other labels are preserved. Closed proposals have all labels removed, including labels added by maintainers or other automations. The PR member-author bypass and closed lookback do not apply to discussions. If the category does not exist, the discussion scan is skipped. The review label must already exist in the repository.
 
 | Input | Required | Default | Description |
 |-------|----------|---------|-------------|

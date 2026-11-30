@@ -2,7 +2,7 @@ name: 'PR Intake'
 description: 'Manages intake, review assignment, and cleanup for external pull requests'
 inputs:
   github-token:
-    description: 'Bot installation token with Pull requests and Issues read/write permission'
+    description: 'Bot installation token with Pull requests, Issues, and Discussions read/write permission'
     required: true
   intake-label:
     description: 'INTAKE: Label applied to eligible pull requests'
@@ -25,7 +25,7 @@ inputs:
     required: false
     default: 'true'
   dry-run:
-    description: 'Log intended lifecycle changes without modifying pull requests'
+    description: 'Log intended lifecycle changes without modifying pull requests or discussions'
     required: false
     default: 'false'
 runs:
