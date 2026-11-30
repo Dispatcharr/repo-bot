@@ -1,15 +1,15 @@
 name: 'Proposal Guard'
-description: 'Requires a linked GitHub Discussion for large pull requests, including scheduled scans'
+description: 'Requires a same-author proposal with a maintainer comment for large pull requests'
 inputs:
   github-token:
-    description: 'Bot installation token with Pull requests and Issues read/write permission'
+    description: 'Bot installation token with Pull requests and Issues read/write and Discussions read permission'
     required: true
   max-net-delta-without-discussion:
     description: 'Maximum absolute net line delta allowed without a linked GitHub Discussion'
     required: false
     default: '600'
   ignore-globs:
-    description: 'Comma-separated file globs excluded from net line delta calculations'
+    description: 'Additional comma-separated file globs excluded from net line delta calculations'
     required: false
     default: ''
   triage-label:
@@ -21,7 +21,7 @@ inputs:
     required: false
     default: '2026-10-29T23:59:00Z'
   enforcement:
-    description: 'Action to take when a qualifying discussion link is missing: close, lock, close-and-lock, comment-only'
+    description: 'Action to take when a qualifying proposal is missing: close, lock, close-and-lock, comment-only'
     required: false
     default: 'close'
   lock-reason:

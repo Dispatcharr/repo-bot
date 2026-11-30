@@ -1,5 +1,6 @@
 import * as core from '../../shared/src/summary'
 import * as github from '@actions/github'
+import { scanProposals } from './discussions'
 
 const MEMBER_ASSOCIATIONS = new Set(['COLLABORATOR', 'MEMBER', 'OWNER'])
 const DEFAULT_INTAKE_COMMENT =
@@ -346,6 +347,7 @@ async function run(): Promise<void> {
     bypassForMembers,
     dryRun,
   )
+  await scanProposals(octokit, owner, repoName, reviewLabel, dryRun)
 }
 
 void core.runWithSummary('PR intake', run)

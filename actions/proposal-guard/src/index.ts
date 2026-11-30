@@ -1,17 +1,18 @@
 import * as core from '../../shared/src/summary'
 import * as github from '@actions/github'
+import { hasQualifyingProposal } from './proposals'
+import { isTestPath } from './test-paths'
 
 const VALID_ENFORCEMENTS = ['close', 'lock', 'close-and-lock', 'comment-only'] as const
 const VALID_LOCK_REASONS = ['off-topic', 'too heated', 'resolved', 'spam'] as const
 const VALID_PR_ACTIONS = ['opened', 'reopened', 'edited', 'synchronize', 'labeled', 'unlabeled'] as const
-const DISCUSSION_URL = /https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/discussions\/\d+(?:[/?#][^\s<]*)?/i
 
 type Enforcement = typeof VALID_ENFORCEMENTS[number]
 type LockReason = typeof VALID_LOCK_REASONS[number]
 
 const DEFAULT_COMMENT =
-  'This pull request was closed because significant features and substantial refactors require maintainer signoff in a linked proposal discussion before implementation begins. ' +
-  'Please open a proposal discussion, wait for signoff, then reopen or submit your pull request.'
+  'Significant features and substantial refactors require a linked proposal discussion authored by the pull request author and a comment from another maintainer before implementation begins. ' +
+  'Please link your proposal and wait for a maintainer comment before reopening or submitting your pull request.'
 
 async function isCollaborator(
   octokit: ReturnType<typeof github.getOctokit>,
@@ -128,7 +129,7 @@ async function checkPullRequest(
     per_page: 100,
   })
   const totals = files.reduce((result, file) => {
-    if (ignoreGlobs.some(pattern => matchesGlob(file.filename, pattern))) return result
+    if (isTestPath(file.filename) || ignoreGlobs.some(pattern => matchesGlob(file.filename, pattern))) return result
     result.additions += file.additions
     result.deletions += file.deletions
     return result
@@ -145,13 +146,13 @@ async function checkPullRequest(
     issue_number: prNumber,
     per_page: 100,
   })
-  const discussionLinked = DISCUSSION_URL.test(pr.body ?? '') || comments.some(comment => DISCUSSION_URL.test(comment.body ?? ''))
-  if (discussionLinked) {
-    core.info(`PR #${prNumber} passed: net delta ${netDelta} exceeds ${maxNetDelta}, but it links a GitHub Discussion`)
+  const qualifyingProposal = await hasQualifyingProposal(octokit, owner, repoName, author, [pr.body ?? '', ...comments.map(comment => comment.body ?? '')])
+  if (qualifyingProposal) {
+    core.info(`PR #${prNumber} passed: linked proposal has the same author and a maintainer comment`)
     return false
   }
 
-  core.info(`PR #${prNumber} failed: net delta ${netDelta} exceeds ${maxNetDelta} without a linked GitHub Discussion`)
+  core.info(`PR #${prNumber} failed: net delta ${netDelta} exceeds ${maxNetDelta} without a qualifying proposal`)
   const comment = formatComment(commentTemplate, {
     'net-delta': String(netDelta),
     'max-net-delta': String(maxNetDelta),
