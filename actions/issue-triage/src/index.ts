@@ -3,7 +3,7 @@ import * as github from '@actions/github'
 import { spawn } from 'node:child_process'
 import { access, mkdir, readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { excludedRelatedNumbers, isIneligibleClosedIssue, relatedIssueQueries, selectRelatedIssues, validateDuplicateTarget } from './related'
+import { excludedRelatedNumbers, isIneligibleClosedIssue, relatedIssueQueries, searchRelatedIssues, selectRelatedIssues, validateDuplicateTarget } from './related'
 
 const VALID_PROVIDERS = ['auto', 'copilot', 'openai'] as const
 const VALID_STATUSES = ['still-an-issue', 'fixed-released', 'fixed-unreleased', 'unclear', 'working-as-designed', 'invalid', 'duplicate', 'related'] as const
@@ -535,7 +535,10 @@ async function run(): Promise<void> {
   core.info(`Using ${duplicateQueries.length} deterministic duplicate-search query(s): ${duplicateQueries.join(' | ') || '(none)'}`)
   const [labels, relatedIssueSearches, contextFiles, prompt] = await Promise.all([
     octokit.paginate(octokit.rest.issues.listLabelsForRepo, { owner, repo: repoName, per_page: 100 }),
-    Promise.all(duplicateQueries.map(query => octokit.rest.search.issuesAndPullRequests({ q: `repo:${contextRepository.owner}/${contextRepository.repo} is:issue ${query}`, per_page: maxRelatedIssues }))),
+    searchRelatedIssues(duplicateQueries,
+      async query => (await octokit.rest.search.issuesAndPullRequests({ q: `repo:${contextRepository.owner}/${contextRepository.repo} is:issue ${query}`, per_page: maxRelatedIssues })).data.items,
+      (query, error) => core.warning(`Related issue search "${query}" failed: ${error instanceof Error ? error.message : String(error)}`),
+    ),
     collectRepositoryContext(
       octokit,
       contextRepository.owner,
@@ -550,7 +553,7 @@ async function run(): Promise<void> {
     readPrompt(core.getInput('prompt-file')),
   ])
   const excludedNumbers = excludedRelatedNumbers(ignoredRelatedIssueNumbers, issueNumber, { owner, repo: repoName }, contextRepository)
-  const relatedIssues = selectRelatedIssues(relatedIssueSearches.map(search => search.data.items), issue.title, issue.body ?? null, maxRelatedIssues, excludedNumbers)
+  const relatedIssues = selectRelatedIssues(relatedIssueSearches, issue.title, issue.body ?? null, maxRelatedIssues, excludedNumbers)
   core.info(`Selected related issue candidate(s): ${relatedIssues.map(item => `#${item.number}`).join(', ') || '(none)'}`)
   if (ignoredRelatedIssueNumbers.size > 0) core.info(`Ignoring related issue candidate(s) for dry run: ${[...ignoredRelatedIssueNumbers].join(', ')}`)
   const repositoryLabels = new Set(labels.map(label => label.name))
@@ -593,6 +596,29 @@ async function run(): Promise<void> {
     }
   }
   if (!result) throw new Error('Inference response validation did not produce a result')
+  if (result.status !== 'unclear' && result.status !== 'duplicate' && !CLOSING_DISPOSITIONS.has(result.disposition) && allowedDispositions.has('close-duplicate') && result.relatedIssueNumbers.some(number => eligibleRelatedIssueEvidence.some(issue => issue.number === number))) {
+    core.info('Rechecking overlapping issues for an already-covered failure before finalizing triage')
+    const reconsideration = `${assessmentPrompt}\n\nIndependently assess duplicate status before any other classification. Examine the supplied candidate bodies and comments for the same trigger, failure mechanism, and affected behavior. A candidate can already cover the report in its discussion even if its original suggested fix differs. Different proposed fixes or extra scope do not make the same failure distinct, but similar symptoms or keywords alone are not enough to close an issue. If the evidence establishes a duplicate, return a complete JSON object with duplicate status, close-duplicate disposition, and exactly one canonical number. Otherwise return a normal non-duplicate assessment.`
+    try {
+      for (let attempt = 0; attempt <= validationRetries; attempt++) {
+        const correction = attempt === 0 ? '' : `\n\n<untrusted-evidence source="validation-feedback">\n${validationError}\n</untrusted-evidence>\nYour previous response failed validation. Return a corrected JSON object that satisfies the requested schema and all instructions.`
+        const inference = await requestInference(provider, core.getInput('provider-key'), core.getInput('provider-model'), core.getInput('provider-base-url'), core.getInput('copilot-cli-path'), core.getInput('copilot-cli-version'), prompt, `${reconsideration}${correction}`, inferenceTimeoutSeconds, inferenceRetries)
+        try {
+          const reviewed = validateResult(inference, repositoryLabels, allowedDispositions, maxCommentLength, marker)
+          validateDuplicateTarget(reviewed, new Set(eligibleRelatedIssueEvidence.map(item => item.number)), true)
+          if (reviewed.status === 'duplicate' && reviewed.disposition === 'close-duplicate') result = reviewed
+          else core.info('Overlap recheck did not establish a duplicate; retaining the initial assessment')
+          break
+        } catch (error) {
+          validationError = (error as Error).message
+          if (attempt === validationRetries) throw error
+          core.warning(`Overlap recheck failed validation: ${validationError}. Requesting a corrected response (${attempt + 1}/${validationRetries})`)
+        }
+      }
+    } catch (error) {
+      core.warning(`Overlap recheck failed; retaining the initial assessment: ${redactError((error as Error).message)}`)
+    }
+  }
   core.info(`Phase 2/2 complete in ${((Date.now() - triageStartedAt) / 1000).toFixed(1)}s. Validated model output`)
   const currentIssueType = issueTypeName(issue)
   const currentTriageIssueType = VALID_ISSUE_TYPES.find(issueType => issueType === currentIssueType)

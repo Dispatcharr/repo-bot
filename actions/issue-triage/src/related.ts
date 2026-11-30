@@ -50,7 +50,25 @@ export function isIneligibleClosedIssue(issue: { state: string, closedBy?: { typ
   return issue.state === 'closed' && (issue.closedBy === undefined || issue.closedBy?.type === 'Bot')
 }
 
+export async function searchRelatedIssues<T>(queries: string[], search: (query: string) => Promise<T[]>, onFailure: (query: string, error: unknown) => void): Promise<T[][]> {
+  let failures = 0
+  const results = await Promise.all(queries.map(async query => {
+    try {
+      return await search(query)
+    } catch (error) {
+      failures++
+      onFailure(query, error)
+      return []
+    }
+  }))
+  if (queries.length > 0 && failures === queries.length) throw new Error('All related issue searches failed; cannot safely triage without duplicate evidence')
+  return results
+}
+
 export function validateDuplicateTarget(result: { status: string, disposition: string, relatedIssueNumbers: number[] }, suppliedNumbers: Set<number>, allowDuplicateClose: boolean): void {
+  if (result.status === 'unclear' && result.disposition !== 'keep-open') {
+    throw new Error('unclear status requires keep-open disposition')
+  }
   if ((result.disposition === 'close-duplicate' && result.status !== 'duplicate') || (allowDuplicateClose && result.status === 'duplicate' && result.disposition !== 'close-duplicate')) {
     throw new Error('duplicate status and close-duplicate disposition must be used together when duplicate closure is allowed')
   }

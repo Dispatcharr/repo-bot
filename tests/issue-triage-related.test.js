@@ -11,7 +11,7 @@ const loaded = new Module(filename, module)
 loaded.filename = filename
 loaded.paths = module.paths
 loaded._compile(compiled, filename)
-const { excludedRelatedNumbers, isIneligibleClosedIssue, relatedIssueQueries, selectRelatedIssues, validateDuplicateTarget } = loaded.exports
+const { excludedRelatedNumbers, isIneligibleClosedIssue, relatedIssueQueries, searchRelatedIssues, selectRelatedIssues, validateDuplicateTarget } = loaded.exports
 
 const title = '[Bug]: VOD refresh deletes all movie or series sources when the provider returns an empty list'
 const body = 'cleanup_orphaned_vod_content deletes sources after get_vod_streams returns an empty list.'
@@ -51,4 +51,23 @@ test('duplicate closure requires one supplied target and matching status', () =>
   assert.throws(() => validateDuplicateTarget({ ...valid, status: 'related' }, new Set([968]), true), /used together/)
   assert.throws(() => validateDuplicateTarget({ ...valid, disposition: 'keep-open' }, new Set([968]), true), /used together/)
   assert.doesNotThrow(() => validateDuplicateTarget({ ...valid, disposition: 'keep-open' }, new Set([968]), false))
+})
+
+test('unclear assessments cannot close issues', () => {
+  for (const disposition of ['close-not-planned', 'close-completed', 'close-invalid', 'working-as-designed', 'close-duplicate']) {
+    assert.throws(() => validateDuplicateTarget({ status: 'unclear', disposition, relatedIssueNumbers: [968] }, new Set([968]), true), /unclear status requires keep-open/)
+  }
+  assert.doesNotThrow(() => validateDuplicateTarget({ status: 'unclear', disposition: 'keep-open', relatedIssueNumbers: [] }, new Set(), true))
+})
+
+test('failed related searches preserve successful candidates and report failures', async () => {
+  const failures = []
+  const results = await searchRelatedIssues(['first', 'failed', 'last'], async query => {
+    if (query === 'failed') throw new Error('rate limited')
+    return [query]
+  }, (query, error) => failures.push([query, error.message]))
+  assert.deepEqual(results, [['first'], [], ['last']])
+  assert.deepEqual(failures, [['failed', 'rate limited']])
+  await assert.rejects(searchRelatedIssues(['failed'], async () => { throw new Error('unavailable') }, () => {}), /All related issue searches failed/)
+  assert.deepEqual(await searchRelatedIssues([], async () => [], () => {}), [])
 })
