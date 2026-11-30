@@ -181,7 +181,7 @@ jobs:
 
 ### proposal-guard
 
-Requires a GitHub Discussion link for large proposals. It calculates the absolute net line delta after excluding `ignore-globs`, then enforces only when that delta exceeds the configured limit. The guard applies to unlabeled PRs and PRs with the configured triage label. It skips PRs created at or before the cutoff and, when configured, PRs authored by repository collaborators.
+Requires a qualifying proposal discussion for large pull requests. It calculates the absolute net line delta after excluding `ignore-globs`, then enforces only when that delta exceeds the configured limit. The guard applies to unlabeled PRs and PRs with the configured triage label. It skips PRs created at or before the cutoff and, when configured, PRs authored by repository collaborators.
 
 ```
 uses: Dispatcharr/repo-bot/actions/proposal-guard@v1
@@ -191,12 +191,12 @@ uses: Dispatcharr/repo-bot/actions/proposal-guard@v1
 
 | Input | Required | Default | Description |
 |-------|----------|---------|-------------|
-| `github-token` | yes | | Bot installation token with Pull requests and Issues read/write, and Contents read permission for conflict path detection |
+| `github-token` | yes | | Bot installation token with Pull requests and Issues read/write and Discussions read permission |
 | `max-net-delta-without-discussion` | no | `600` | Maximum absolute net line delta allowed without a GitHub Discussion link |
 | `ignore-globs` | no | `''` | Comma-separated file globs excluded from net line delta calculations |
 | `triage-label` | no | `Triage` | Labeled PRs are checked only when they have this label. Unlabeled PRs are always checked. |
 | `created-after` | no | `2026-10-29T23:59:00Z` | Only check PRs created strictly after this UTC ISO 8601 timestamp |
-| `enforcement` | no | `close` | What to do when an eligible PR exceeds the limit without a Discussion link: `close`, `lock`, `close-and-lock`, `comment-only` |
+| `enforcement` | no | `close` | What to do when an eligible PR exceeds the limit without a qualifying proposal: `close`, `lock`, `close-and-lock`, `comment-only` |
 | `lock-reason` | no | `off-topic` | Lock reason when enforcement includes `lock`: `off-topic`, `too heated`, `resolved`, `spam` |
 | `comment` | no | built-in message | Comment posted on failure. Supports `{net-delta}`, `{max-net-delta}`, and `{triage-label}`. |
 | `bypass-for-members` | no | `false` | If `true`, skip enforcement when the PR author is a repository collaborator |
@@ -208,7 +208,7 @@ uses: Dispatcharr/repo-bot/actions/proposal-guard@v1
 | `closed` | `true` when the run closed one or more PRs |
 | `closed-count` | Number of PRs closed by the run |
 
-A link must be an HTTPS GitHub Discussion URL such as `https://github.com/Dispatcharr/Dispatcharr/discussions/123`. Issue and pull request links do not satisfy the requirement. The action checks the PR body and every PR conversation comment. On `schedule` or `workflow_dispatch`, it scans every open PR.
+A link must be an HTTPS GitHub Discussion URL in the same repository, such as `https://github.com/Dispatcharr/Dispatcharr/discussions/123`. The discussion must be in the `proposals` category, have the same author as the PR, and contain a comment or reply from a collaborator, organization member, or owner other than the author. A comment alone does not imply approval. Closed proposals also qualify if they meet these requirements. Issue and pull request links do not satisfy the requirement. The action checks the PR body and every PR conversation comment; any qualifying linked proposal is sufficient. On `schedule` or `workflow_dispatch`, it scans every open PR. API errors fail the action rather than triggering enforcement.
 
 #### Usage
 
