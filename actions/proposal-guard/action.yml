@@ -9,7 +9,7 @@ inputs:
     required: false
     default: '600'
   ignore-globs:
-    description: 'Comma-separated file globs excluded from net line delta calculations'
+    description: 'Additional comma-separated file globs excluded from net line delta calculations'
     required: false
     default: ''
   triage-label:

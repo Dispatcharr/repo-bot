@@ -1,6 +1,7 @@
 import * as core from '../../shared/src/summary'
 import * as github from '@actions/github'
 import { hasQualifyingProposal } from './proposals'
+import { isTestPath } from './test-paths'
 
 const VALID_ENFORCEMENTS = ['close', 'lock', 'close-and-lock', 'comment-only'] as const
 const VALID_LOCK_REASONS = ['off-topic', 'too heated', 'resolved', 'spam'] as const
@@ -128,7 +129,7 @@ async function checkPullRequest(
     per_page: 100,
   })
   const totals = files.reduce((result, file) => {
-    if (ignoreGlobs.some(pattern => matchesGlob(file.filename, pattern))) return result
+    if (isTestPath(file.filename) || ignoreGlobs.some(pattern => matchesGlob(file.filename, pattern))) return result
     result.additions += file.additions
     result.deletions += file.deletions
     return result

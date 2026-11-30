@@ -181,7 +181,7 @@ jobs:
 
 ### proposal-guard
 
-Requires a qualifying proposal discussion for large pull requests. It calculates the absolute net line delta after excluding `ignore-globs`, then enforces only when that delta exceeds the configured limit. The guard applies to unlabeled PRs and PRs with the configured triage label. It skips PRs created at or before the cutoff and, when configured, PRs authored by repository collaborators.
+Requires a qualifying proposal discussion for large pull requests. It calculates the absolute net line delta after excluding Dispatcharr's Python and frontend test directories and any additional `ignore-globs`, then enforces only when that delta exceeds the configured limit. Python exclusions cover `tests/`, `core/tests/`, and `apps/**/tests/`; frontend exclusions cover `frontend/src/**/__tests__/` and `frontend/src/test/`. Test fixtures in those directories are excluded too. The guard applies to unlabeled PRs and PRs with the configured triage label. It skips PRs created at or before the cutoff and, when configured, PRs authored by repository collaborators.
 
 ```
 uses: Dispatcharr/repo-bot/actions/proposal-guard@v1
@@ -193,7 +193,7 @@ uses: Dispatcharr/repo-bot/actions/proposal-guard@v1
 |-------|----------|---------|-------------|
 | `github-token` | yes | | Bot installation token with Pull requests and Issues read/write and Discussions read permission |
 | `max-net-delta-without-discussion` | no | `600` | Maximum absolute net line delta allowed without a GitHub Discussion link |
-| `ignore-globs` | no | `''` | Comma-separated file globs excluded from net line delta calculations |
+| `ignore-globs` | no | `''` | Additional comma-separated file globs excluded from net line delta calculations |
 | `triage-label` | no | `Triage` | Labeled PRs are checked only when they have this label. Unlabeled PRs are always checked. |
 | `created-after` | no | `2026-10-29T23:59:00Z` | Only check PRs created strictly after this UTC ISO 8601 timestamp |
 | `enforcement` | no | `close` | What to do when an eligible PR exceeds the limit without a qualifying proposal: `close`, `lock`, `close-and-lock`, `comment-only` |
