@@ -191,7 +191,7 @@ uses: Dispatcharr/repo-bot/actions/proposal-guard@v1
 
 | Input | Required | Default | Description |
 |-------|----------|---------|-------------|
-| `github-token` | yes | | Bot installation token with Pull requests and Issues read/write permission |
+| `github-token` | yes | | Bot installation token with Pull requests and Issues read/write, and Contents read permission for conflict path detection |
 | `max-net-delta-without-discussion` | no | `600` | Maximum absolute net line delta allowed without a GitHub Discussion link |
 | `ignore-globs` | no | `''` | Comma-separated file globs excluded from net line delta calculations |
 | `triage-label` | no | `Triage` | Labeled PRs are checked only when they have this label. Unlabeled PRs are always checked. |
@@ -335,7 +335,7 @@ uses: Dispatcharr/repo-bot/actions/pr-freshness@v1
 | `days-before-close` | yes | | Whole days after the warning before enforcement |
 | `stale-label` | no | `stale` | Label applied while waiting for author activity |
 | `check-conflicts` | no | `true` | Treat merge conflicts as an eligibility reason |
-| `conflict-ignore-patterns` | no | `*.md` | Comma-separated globs for files ignored by the conflict check; a conflict is ignored only if every changed file matches |
+| `conflict-ignore-patterns` | no | `*.md` | Comma-separated globs for files ignored by the conflict check; a conflict is ignored only if every conflicting file matches |
 | `check-changes-requested` | no | `true` | Treat an effective `CHANGES_REQUESTED` review as an eligibility reason |
 | `check-maintainer-responded-stale` | no | `true` | Allow generic inactivity only after a collaborator review or comment |
 | `check-compliance` | no | `false` | Treat a matching unresolved `template-enforcer` compliance marker as an eligibility reason |
@@ -351,7 +351,7 @@ uses: Dispatcharr/repo-bot/actions/pr-freshness@v1
 | `draft-close-message` | no | built-in message | Draft enforcement comment; supports `{pr-number}` and `{reasons}` |
 | `dry-run` | no | `false` | Log intended changes without modifying GitHub state |
 
-The action tracks warnings with its own label and hidden comment marker. It only recognizes, deletes, or uses markers on comments authored by the authenticated bot account. For merge conflicts, it posts a visible request to resolve the conflict followed by a hidden marker, beginning the timer when the action first observes the conflict and deleting the comment once resolved. By default, conflicts on PRs that only change Markdown files are ignored. Set `conflict-ignore-patterns` to an empty value to check all files. A comment, commit, edit, or reopen by the PR author removes the warning label and comment. Author activity after a changes-requested review clears that review condition until a maintainer requests changes again. Maintainer activity does not. It never deletes source branches. Closed PRs can be reopened.
+The action tracks warnings with its own label and hidden comment marker. It only recognizes, deletes, or uses markers on comments authored by the authenticated bot account. For merge conflicts, it posts a visible request to resolve the conflict followed by a hidden marker, beginning the timer when the action first observes the conflict and deleting the comment once resolved. By default, conflicts limited to Markdown files are ignored, even when the PR also changes code. The action uses a temporary Git repository to identify conflicting paths; if detection fails, it treats the PR as conflicted. Set `conflict-ignore-patterns` to an empty value to check all files. A comment, commit, edit, or reopen by the PR author removes the warning label and comment. Author activity after a changes-requested review clears that review condition until a maintainer requests changes again. Maintainer activity does not. It never deletes source branches. Closed PRs can be reopened.
 
 When `check-compliance` is enabled, a matching bot-authored marker emitted by `template-enforcer` is another eligibility reason. It remains active until the compliance comment is removed or replaced without the marker. Author activity after the marker resets its inactivity timer without resolving the compliance condition. When `check-drafts` is enabled, a draft PR is evaluated only by the time since it was opened, and author activity or other freshness criteria do not reset that timer. `draft-stale-message` and `draft-close-message` override the draft-specific comments without changing comments for ready-for-review PRs. Any PR with a configured `bypass-labels` label is skipped without adding, removing, commenting, closing, or locking.
 
