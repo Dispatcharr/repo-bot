@@ -1,5 +1,6 @@
 import * as core from '../../shared/src/summary'
 import * as github from '@actions/github'
+import { conflictPaths, matchesPattern } from './conflicts'
 
 const VALID_ENFORCEMENTS = ['close', 'lock', 'close-and-lock', 'comment-only'] as const
 const VALID_LOCK_REASONS = ['off-topic', 'too heated', 'resolved', 'spam'] as const
@@ -64,18 +65,6 @@ function format(template: string, values: Record<string, string>): string {
     (message, [key, value]) => message.replace(new RegExp(`\\{${key}\\}`, 'g'), value),
     template,
   )
-}
-
-function matchesPattern(path: string, pattern: string): boolean {
-  const regex = new RegExp(
-    '^' +
-    pattern
-      .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-      .replace(/\*\*/g, '.*')
-      .replace(/\*/g, '.*') +
-    '$',
-  )
-  return regex.test(path)
 }
 
 async function isCollaborator(
@@ -351,18 +340,16 @@ async function run(): Promise<void> {
       )
       const inactiveSince = lastAuthorActivity ?? new Date(pr.created_at)
       const hasMergeConflict = pr.mergeable === false || pr.mergeable_state === 'dirty'
-      const changedFiles = checkConflicts && hasMergeConflict && conflictIgnorePatterns.length > 0
-        ? await octokit.paginate(octokit.rest.pulls.listFiles, {
-            owner,
-            repo,
-            pull_number: prNumber,
-            per_page: 100,
-          })
-        : []
-      const conflicted = checkConflicts && hasMergeConflict && (
-        conflictIgnorePatterns.length === 0 ||
-        changedFiles.some(file => !conflictIgnorePatterns.some(pattern => matchesPattern(file.filename, pattern)))
-      )
+      let conflicted = checkConflicts && hasMergeConflict
+      if (conflicted && conflictIgnorePatterns.length > 0) {
+        try {
+          const paths = await conflictPaths({ serverUrl: process.env.GITHUB_SERVER_URL || 'https://github.com', owner, repo, number: prNumber, baseRef: pr.base.ref, headSha: pr.head.sha, token })
+          conflicted = paths.some(path => !conflictIgnorePatterns.some(pattern => matchesPattern(path, pattern)))
+          if (!conflicted) core.info(`Ignoring conflicts for PR #${prNumber}: ${paths.join(', ')}`)
+        } catch (error) {
+          core.warning(`Could not identify conflict paths for PR #${prNumber}; treating it as conflicted: ${(error as Error).message.split(token).join('***')}`)
+        }
+      }
       const conflictMarker = [...comments].reverse().find(comment =>
         isOwnedMarkerComment(comment, CONFLICT_MARKER, markerAuthor),
       )
@@ -376,6 +363,7 @@ async function run(): Promise<void> {
         core.info(`Started conflict timer for PR #${prNumber}`)
       } else if (!conflicted && conflictMarker) {
         await deleteComment(octokit, owner, repo, conflictMarker.id, dryRun)
+        conflictObservedAt = null
         core.info(`Cleared conflict timer for PR #${prNumber}`)
       }
 

@@ -3,7 +3,7 @@ name: 'PR Freshness'
 description: 'Warns and enforces configured cleanup for inactive pull requests'
 inputs:
   github-token:
-    description: 'Bot installation token with Pull requests and Issues read/write permission'
+    description: 'Bot installation token with Pull requests and Issues read/write, and Contents read permission for conflict path detection'
     required: true
   marker-author:
     description: 'GitHub login allowed to own freshness marker comments'
@@ -23,7 +23,7 @@ inputs:
     required: false
     default: 'true'
   conflict-ignore-patterns:
-    description: 'Comma-separated glob patterns for files ignored by the merge conflict check. A conflict is ignored only when every changed file matches.'
+    description: 'Comma-separated glob patterns for files ignored by the merge conflict check. A conflict is ignored only when every conflicting file matches.'
     required: false
     default: '*.md'
   check-changes-requested:
