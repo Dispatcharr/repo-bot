@@ -8,6 +8,14 @@ inputs:
     description: 'What to do with matched comments: minimize or delete'
     required: false
     default: 'minimize'
+  dry-run:
+    description: 'Report matching comments without minimizing or deleting them'
+    required: false
+    default: 'false'
+  event-type:
+    description: 'Item types to process on events or scheduled/manual scans: issue, pull_request, or any'
+    required: false
+    default: 'any'
   reason:
     description: 'Minimize classifier (only used when mode is minimize): OUTDATED, RESOLVED, DUPLICATE, OFF_TOPIC, SPAM, ABUSE'
     required: false

@@ -7,6 +7,10 @@ inputs:
   github-token:
     description: 'GitHub App installation token with Issues read/write permission'
     required: true
+  dry-run:
+    description: 'Report proposed operations without changing issues, PRs, or comments'
+    required: false
+    default: 'false'
   required-markers:
     description: 'Comma-separated strings that must all appear in the body'
     required: false
@@ -24,7 +28,7 @@ inputs:
     required: false
     default: 'all'
   event-type:
-    description: 'Limit this action to a specific event type: issue, pull_request, or any'
+    description: 'Item types to process on events or scheduled/manual scans: issue, pull_request, or any'
     required: false
     default: 'any'
   enforcement:

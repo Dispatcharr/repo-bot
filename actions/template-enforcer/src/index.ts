@@ -1,6 +1,8 @@
 import * as core from '../../shared/src/summary'
 import * as github from '@actions/github'
 import { missingMarkers } from './markers'
+import { createHash } from 'node:crypto'
+import { isBatchEvent, isCollaborator, openItems, syncComment, ItemType } from '../../shared/src/batch'
 
 const VALID_EVENT_TYPES = ['issue', 'pull_request', 'any'] as const
 const VALID_ENFORCEMENTS = ['close', 'lock', 'close-and-lock', 'comment-only'] as const
@@ -15,20 +17,6 @@ interface CheckResult {
   name: string
   passed: boolean
   detail: string
-}
-
-async function isCollaborator(
-  octokit: ReturnType<typeof github.getOctokit>,
-  owner: string,
-  repoName: string,
-  username: string,
-): Promise<boolean> {
-  try {
-    await octokit.rest.repos.checkCollaborator({ owner, repo: repoName, username })
-    return true
-  } catch {
-    return false
-  }
 }
 
 function checkMarkers(body: string, markers: string[]): CheckResult {
@@ -75,31 +63,32 @@ async function enforce(
   enforcement: Enforcement,
   lockReason: LockReason,
   comment: string,
+  marker: string,
+  dryRun: boolean,
+  locked: boolean,
 ): Promise<void> {
-  await octokit.rest.issues.createComment({
-    owner,
-    repo: repoName,
-    issue_number: number,
-    body: comment,
-  })
-  core.info(`Posted enforcement comment on #${number}`)
+  await syncComment(octokit, owner, repoName, number, marker, comment, dryRun)
 
   const shouldClose = enforcement === 'close' || enforcement === 'close-and-lock'
   const shouldLock = enforcement === 'lock' || enforcement === 'close-and-lock'
   const label = isPR ? 'PR' : 'issue'
 
   if (shouldClose) {
-    if (isPR) {
+    if (dryRun) core.info(`[dry-run] Would close ${label} #${number}`)
+    else if (isPR) {
       await octokit.rest.pulls.update({ owner, repo: repoName, pull_number: number, state: 'closed' })
     } else {
       await octokit.rest.issues.update({ owner, repo: repoName, issue_number: number, state: 'closed' })
     }
-    core.info(`Closed ${label} #${number}`)
+    if (!dryRun) core.info(`Closed ${label} #${number}`)
   }
 
-  if (shouldLock) {
-    await octokit.rest.issues.lock({ owner, repo: repoName, issue_number: number, lock_reason: lockReason })
-    core.info(`Locked ${label} #${number}`)
+  if (shouldLock && !locked) {
+    if (dryRun) core.info(`[dry-run] Would lock ${label} #${number}`)
+    else {
+      await octokit.rest.issues.lock({ owner, repo: repoName, issue_number: number, lock_reason: lockReason })
+      core.info(`Locked ${label} #${number}`)
+    }
   }
 }
 
@@ -114,6 +103,8 @@ async function run(): Promise<void> {
   const lockReasonInput = (core.getInput('lock-reason') || 'off-topic') as LockReason
   const bypassForMembers = core.getBooleanInput('bypass-for-members')
   const complianceMarker = core.getInput('compliance-marker').trim()
+  const dryRun = core.getBooleanInput('dry-run')
+  core.setDryRun(dryRun)
 
   if (!VALID_EVENT_TYPES.includes(eventTypeInput as typeof VALID_EVENT_TYPES[number])) {
     core.setFailed(`Invalid event-type: "${eventTypeInput}". Must be one of: ${VALID_EVENT_TYPES.join(', ')}`)
@@ -133,12 +124,13 @@ async function run(): Promise<void> {
   }
 
   const { eventName, payload, repo } = github.context
+  const batch = isBatchEvent(eventName)
 
-  if (eventTypeInput === 'issue' && eventName !== 'issues') {
+  if (!batch && eventTypeInput === 'issue' && eventName !== 'issues') {
     core.info(`event-type is "issue" but event is "${eventName}", skipping`)
     return
   }
-  if (eventTypeInput === 'pull_request' && eventName !== 'pull_request' && eventName !== 'pull_request_target') {
+  if (!batch && eventTypeInput === 'pull_request' && eventName !== 'pull_request' && eventName !== 'pull_request_target') {
     core.info(`event-type is "pull_request" but event is "${eventName}", skipping`)
     return
   }
@@ -146,68 +138,84 @@ async function run(): Promise<void> {
   const isPR = eventName === 'pull_request' || eventName === 'pull_request_target'
   const isIssue = eventName === 'issues'
 
-  if (!isPR && !isIssue) {
+  if (!batch && !isPR && !isIssue) {
     core.info(`Event is "${eventName}", nothing to do`)
     return
   }
 
   const action = payload.action
-  if (action !== 'opened' && action !== 'reopened' && action !== 'edited') {
+  if (!batch && action !== 'opened' && action !== 'reopened' && action !== 'edited') {
     core.info(`Action is "${action}", skipping`)
     return
   }
 
-  const item = isPR ? payload.pull_request! : payload.issue!
   const octokit = github.getOctokit(token)
   const { owner, repo: repoName } = repo
-
-  if (bypassForMembers) {
-    const author = item.user?.login as string | undefined
-    if (author && await isCollaborator(octokit, owner, repoName, author)) {
-      core.info(`Bypassing enforcement: ${author} is a repository collaborator`)
-      return
+  const marker = `<!-- repo-bot:template-enforcer:${createHash('sha256').update(JSON.stringify([
+    markersInput, labelsInput, typesInput, matchInput, eventTypeInput, complianceMarker,
+  ])).digest('hex').slice(0, 16)} -->`
+  const items = batch ? await openItems(octokit, owner, repoName, eventTypeInput as ItemType)
+    : [isPR ? payload.pull_request! : payload.issue!]
+  core.info(`Checking ${items.length} item(s)`)
+  for (const item of items) {
+    const itemIsPR = batch ? 'pull_request' in item || eventTypeInput === 'pull_request' : isPR
+    try {
+      await processItem(item, itemIsPR)
+    } catch (error) {
+      core.setFailed(`Failed to process #${item.number}: ${(error as Error).message}`)
     }
   }
 
-  const body = item.body ?? ''
-  const itemLabels: string[] = (item.labels ?? []).map((l: { name: string }) => l.name)
-  const itemType: string | null = (item as any).type?.name ?? null
+  async function processItem(item: (typeof items)[number], isPR: boolean): Promise<void> {
+    if (bypassForMembers) {
+      const author = item.user?.login as string | undefined
+      if (author && await isCollaborator(octokit, owner, repoName, author)) {
+        core.info(`Bypassing enforcement: ${author} is a repository collaborator`)
+        return
+      }
+    }
 
-  const markers = markersInput.split(',').map(m => m.trim()).filter(Boolean)
-  const labels = labelsInput.split(',').map(l => l.trim()).filter(Boolean)
-  const types = typesInput.split(',').map(t => t.trim()).filter(Boolean)
+    const body = item.body ?? ''
+    const itemLabels: string[] = (item.labels ?? []).map((l: { name: string }) => l.name)
+    const itemType: string | null = (item as any).type?.name ?? null
 
-  const checks: CheckResult[] = []
-  if (markers.length > 0) checks.push(checkMarkers(body, markers))
-  if (labels.length > 0) checks.push(checkLabels(itemLabels, labels))
-  if (types.length > 0) checks.push(checkType(itemType, types))
+    const markers = markersInput.split(',').map(m => m.trim()).filter(Boolean)
+    const labels = labelsInput.split(',').map(l => l.trim()).filter(Boolean)
+    const types = typesInput.split(',').map(t => t.trim()).filter(Boolean)
 
-  if (checks.length === 0) {
-    core.info('No checks configured, skipping enforcement')
-    return
+    const checks: CheckResult[] = []
+    if (markers.length > 0) checks.push(checkMarkers(body, markers))
+    if (labels.length > 0) checks.push(checkLabels(itemLabels, labels))
+    if (types.length > 0) checks.push(checkType(itemType, types))
+
+    if (checks.length === 0) {
+      core.info('No checks configured, skipping enforcement')
+      return
+    }
+
+    const isValid = matchInput === 'any'
+      ? checks.some(c => c.passed)
+      : checks.every(c => c.passed)
+
+    if (isValid) {
+      core.info(`#${item.number} passed (match=${matchInput}): ${checks.map(c => `${c.name}=${c.detail}`).join(', ')}`)
+      await syncComment(octokit, owner, repoName, item.number, marker, null, dryRun)
+      return
+    }
+
+    const failed = checks.filter(c => !c.passed)
+    core.info(`#${item.number} failed (match=${matchInput}): ${failed.map(c => `${c.name}: ${c.detail}`).join(', ')}`)
+
+    const number = item.number as number
+    const itemLabel = isPR ? 'pull request' : 'issue'
+    const newIssueUrl = `https://github.com/${owner}/${repoName}/issues/new/choose`
+    const commentTemplate = core.getInput('close-comment') || defaultComment(itemLabel)
+    const comment = `${commentTemplate.replace(/\{new-issue-url\}/g, newIssueUrl)}${
+      complianceMarker ? `\n\n<!-- ${complianceMarker} -->` : ''
+    }`
+
+    await enforce(octokit, owner, repoName, number, isPR, enforcementInput, lockReasonInput, comment, marker, dryRun, !!item.locked)
   }
-
-  const isValid = matchInput === 'any'
-    ? checks.some(c => c.passed)
-    : checks.every(c => c.passed)
-
-  if (isValid) {
-    core.info(`#${item.number} passed (match=${matchInput}): ${checks.map(c => `${c.name}=${c.detail}`).join(', ')}`)
-    return
-  }
-
-  const failed = checks.filter(c => !c.passed)
-  core.info(`#${item.number} failed (match=${matchInput}): ${failed.map(c => `${c.name}: ${c.detail}`).join(', ')}`)
-
-  const number = item.number as number
-  const itemLabel = isPR ? 'pull request' : 'issue'
-  const newIssueUrl = `https://github.com/${owner}/${repoName}/issues/new/choose`
-  const commentTemplate = core.getInput('close-comment') || defaultComment(itemLabel)
-  const comment = `${commentTemplate.replace(/\{new-issue-url\}/g, newIssueUrl)}${
-    complianceMarker ? `\n\n<!-- ${complianceMarker} -->` : ''
-  }`
-
-  await enforce(octokit, owner, repoName, number, isPR, enforcementInput, lockReasonInput, comment)
 }
 
 void core.runWithSummary('Template enforcer', run)
