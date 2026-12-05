@@ -14,9 +14,10 @@ function invoke(action, inputs = {}, withSummary = true) {
     const event = join(dir, 'event.json')
     writeFileSync(summary, '')
     writeFileSync(event, '{}')
-    const env = { ...process.env, GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_EVENT_PATH: event, GITHUB_REPOSITORY: 'owner/repo' }
+    const env = { ...process.env, GITHUB_EVENT_NAME: 'push', GITHUB_EVENT_PATH: event, GITHUB_REPOSITORY: 'owner/repo' }
     for (const key of Object.keys(env)) if (key.startsWith('INPUT_') || key === 'GITHUB_STEP_SUMMARY') delete env[key]
     if (withSummary) env.GITHUB_STEP_SUMMARY = summary
+    env['INPUT_DRY-RUN'] = 'false'
     for (const [key, value] of Object.entries(inputs)) env[`INPUT_${key.toUpperCase()}`] = value
     const result = spawnSync(process.execPath, [resolve('actions', action, 'dist/index.js')], { env, encoding: 'utf8' })
     return { ...result, summary: readFileSync(summary, 'utf8') }
@@ -38,7 +39,7 @@ test('branch guard summarizes an unsupported event', () => {
   const result = invoke('branch-guard', { 'github-token': 'test', 'allowed-targets': 'main', 'bypass-for-members': 'false' })
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.summary, /Outcome: Completed/)
-  assert.match(result.summary, /workflow_dispatch/)
+  assert.match(result.summary, /push/)
 })
 
 test('summary write failure does not fail an otherwise successful action', () => {
@@ -55,7 +56,7 @@ test('summary escapes untrusted event data', () => {
     writeFileSync(summary, '')
     writeFileSync(event, '{}')
     const result = spawnSync(process.execPath, [resolve('actions/branch-guard/dist/index.js')], {
-      env: { ...process.env, GITHUB_STEP_SUMMARY: summary, GITHUB_EVENT_NAME: '<script>bad</script>', GITHUB_EVENT_PATH: event, GITHUB_REPOSITORY: 'owner/repo', 'INPUT_GITHUB-TOKEN': 'test', 'INPUT_ALLOWED-TARGETS': 'main', 'INPUT_BYPASS-FOR-MEMBERS': 'false' },
+      env: { ...process.env, GITHUB_STEP_SUMMARY: summary, GITHUB_EVENT_NAME: '<script>bad</script>', GITHUB_EVENT_PATH: event, GITHUB_REPOSITORY: 'owner/repo', 'INPUT_GITHUB-TOKEN': 'test', 'INPUT_ALLOWED-TARGETS': 'main', 'INPUT_BYPASS-FOR-MEMBERS': 'false', 'INPUT_DRY-RUN': 'false' },
       encoding: 'utf8',
     })
     assert.equal(result.status, 0, result.stderr)

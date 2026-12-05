@@ -6,6 +6,48 @@ Org-internal GitHub Actions for the Dispatcharr project.
 
 Each action writes a workflow step summary with its decisions, reasons, and recorded operations. Skips and failures are included, as are operations completed before a failure. Dry-run summaries identify simulated changes. Large summaries limit the number and length of entries and report when entries are omitted.
 
+`template-enforcer`, `branch-guard`, and `comment-collapse` support `schedule` and `workflow_dispatch` in addition to their existing single-item events. Batch runs fetch all pages of open items before making changes. `branch-guard` scans PRs; the other two use `event-type` (`issue`, `pull_request`, or `any`, default `any`). Closed items are not scanned. Every scan evaluates the entire open backlog, so test with `dry-run: 'true'` before enabling enforcement on a schedule.
+
+Template and branch enforcement reuse bot-authored, action-marked comments instead of posting duplicates. When an item passes again, their marked warning comments are removed, including any configured compliance marker. Existing unmarked comments are left alone. Template warning ownership is scoped to the configured checks, match mode, event type, and compliance marker; changing those settings does not remove warnings from the old configuration. Item failures are reported without preventing the remaining items from being processed.
+
+For example, replace a PR-target trigger with this workflow (no PR checkout is needed):
+
+```yaml
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: repo-bot-batch
+  cancel-in-progress: false
+
+jobs:
+  enforce:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@v1
+        id: app-token
+        with:
+          app-id: ${{ secrets.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+      - uses: Dispatcharr/repo-bot/actions/template-enforcer@v1
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          event-type: pull_request
+          required-markers: '### Description,### Testing'
+          enforcement: comment-only
+          compliance-marker: repo-bot:pr-compliance
+          dry-run: 'true'
+      - uses: Dispatcharr/repo-bot/actions/branch-guard@v1
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          allowed-targets: 'main,release/*'
+          dry-run: 'true'
+```
+
+The App token needs Issues and Pull requests read/write permissions for these operations. Workflows run the version referenced by `uses`; consumers must select a release containing the batch implementation. Avoid running both scheduled and event-triggered enforcement concurrently, which can race when creating comments.
+
 ### template-enforcer
 
 Enforces issue templates and directs non-compliant items to the template chooser.
@@ -19,6 +61,7 @@ uses: Dispatcharr/repo-bot/actions/template-enforcer@v1
 | Input | Required | Default | Description |
 |-------|----------|---------|-------------|
 | `github-token` | yes | | Installation token for the bot GitHub App |
+| `dry-run` | no | `false` | Report proposed operations without writing changes |
 | `event-type` | no | `any` | Limit this job to one event type: `issue`, `pull_request`, or `any` |
 | `required-markers` | no | `''` | Comma-separated strings that must all appear in the body. Matching ignores case, repeated whitespace, ANSI escape sequences, and non-ASCII characters after Unicode normalization. |
 | `required-labels` | no | `''` | Comma-separated label names that must all be present |
@@ -107,6 +150,8 @@ uses: Dispatcharr/repo-bot/actions/comment-collapse@v1
 | Input | Required | Default | Description |
 |-------|----------|---------|-------------|
 | `github-token` | yes | | Bot installation token with Issues read/write permission |
+| `dry-run` | no | `false` | Report matched comments without changing them |
+| `event-type` | no | `any` | Process issues, PRs, or both; batch scans include only open items |
 | `mode` | no | `minimize` | What to do with matched comments: `minimize` or `delete` |
 | `reason` | no | `OUTDATED` | Minimize classifier (only used when `mode` is `minimize`): `OUTDATED`, `RESOLVED`, `DUPLICATE`, `OFF_TOPIC`, `SPAM`, `ABUSE` |
 | `filter-login` | no | `''` | Only collapse comments by this login. If blank, collapses all comments where `user.type` is `Bot`. |
@@ -130,6 +175,8 @@ steps:
   # ... post a fresh comment after collapsing old ones
 ```
 
+For batch cleanup, use the same scheduled/manual triggers shown above and optionally set `event-type: pull_request`. All pages of comments are processed. With the default filter, this affects every bot comment on every selected open item, including current enforcement warnings. Use `filter-login` to narrow the scope, and omit cleanup if current bot warnings should remain visible. Minimize operations can be repeated safely; deleted comments no longer appear on subsequent scans.
+
 ---
 
 ### branch-guard
@@ -145,6 +192,7 @@ uses: Dispatcharr/repo-bot/actions/branch-guard@v1
 | Input | Required | Default | Description |
 |-------|----------|---------|-------------|
 | `github-token` | yes | | Bot installation token with Pull requests read/write permission |
+| `dry-run` | no | `false` | Report proposed operations without writing changes |
 | `allowed-targets` | yes | | Comma-separated allowed target branch patterns (e.g. `main,release/*`) |
 | `enforcement` | no | `comment-only` | What to do when the check fails: `close`, `lock`, `close-and-lock`, `comment-only` |
 | `lock-reason` | no | `off-topic` | Lock reason when enforcement includes `lock`: `off-topic`, `too heated`, `resolved`, `spam` |

@@ -7,6 +7,10 @@ inputs:
   allowed-targets:
     description: 'Comma-separated allowed target branch patterns. Supports * (single segment) and ** (multi-segment) wildcards.'
     required: true
+  dry-run:
+    description: 'Report proposed operations without changing PRs or comments'
+    required: false
+    default: 'false'
   enforcement:
     description: 'Action to take when the target branch is not allowed: close, lock, close-and-lock, comment-only'
     required: false
